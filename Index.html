@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mahjong table</title>
+<meta name="claude:search" content="A phone American mahjong game against three computer players, with jokers, flowers, the Charleston and your own card of hands, on a green felt table.">
+<style>
+:root{--felt:#3d3d42;--ink:#f3f6ee;--tile:#fffdf6;--edge:#c9a227;--red:#b3261e;--blue:#1d4e89;--green:#19703c;--purple:#7b2cbf;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--felt:#232327;--tile:#ece8da}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--felt);color:var(--ink);font:17px system-ui,sans-serif;padding:6px;max-width:520px;margin-inline:auto}
+.opp,.row{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.opp{height:42px;flex-wrap:nowrap;overflow-x:auto;margin-bottom:2px}.opp .s{flex:none;width:36px;height:41px;border-bottom-width:3px}.opp .s svg{width:18px;height:18px}.opp .s small{font-size:9px}
+.opp b{flex:none;width:58px;font-weight:500;font-size:15px}
+.t{width:51px;height:74px;border:0;border-bottom:4px solid var(--edge);border-radius:6px;background:var(--tile);color:#222;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font:700 21px system-ui;line-height:1.1;padding:0}
+.t svg{width:39px;height:39px}.s svg{width:20px;height:20px}.t small{font:600 14px/1 system-ui;white-space:pre-line;text-align:center}
+.s{width:41px;height:50px;font-size:14px}.s small{font-size:11px}
+.sel{position:relative;top:-8px;box-shadow:inset 0 0 0 3px #ffd54a}
+#count{position:relative;width:max-content;margin:-34px 6px 10px auto;padding:1px 8px;border-radius:8px;background:#000a;color:#fff;font-size:14px;pointer-events:none}
+details{margin-top:8px}
+#hand .new{box-shadow:inset 0 0 0 3px #ffd000}
+#acts{text-align:right}#card{max-height:45vh;overflow-y:auto;border:1px solid #ffffff44;border-radius:10px;padding:0 8px}
+#river{height:108px;overflow-y:auto;align-content:flex-start;border:1px solid #ffffff44;border-radius:10px;padding:6px;margin:8px 0}
+#msg{height:40px;overflow-y:auto;margin:2px 0;font-size:16px}#acts{height:44px;overflow-x:auto;white-space:nowrap}#melds{min-height:50px}
+.a{padding:9px 14px;margin:0 0 6px 6px;border:0;border-radius:8px;background:#ffd54a;color:#222;font:700 17px system-ui}
+</style></head><body>
+<div id="opps"></div><div class="row" id="river" aria-label="Discards"></div><div id="count"></div>
+<div id="msg" aria-live="polite"></div><div id="acts"></div>
+<div class="row" id="melds"></div><div class="row" id="hand" style="padding-top:4px"></div>
+<details><summary>Hands by match, and rules</summary><div id="card"></div>
+<p>Each hand is 14 tiles. Jokers fill groups of three or more, never singles or pairs. Call a discard only for a group of three or more, or for mahjong. Crak dragon (中) goes with craks, bam dragon (發) with bams, soap (also zero) with dots. Card colors show which groups share a suit; yellow means any dragon.</p><p>ALN any like numbers, Q quints, CR consecutive run, WD winds and dragons, S&amp;P singles and pairs.</p></details>
+<script>
+const $=id=>document.getElementById(id),names=['You','Right','Across','Left'],J=35,F=34;
+let wall,P,river,sel=new Set,fresh=[],pick=null,wins=[0,0,0,0];
+const face=t=>{if(t==J)return['J','joker','purple'];if(t==F)return['✿','flower','purple'];if(t>26){const i=t-27;return['NEWS中發▢'[i],['North','East','West','South','crak\ndragon','bam\ndragon','soap'][i],i==4?'red':i==5?'green':i==6?'blue':'purple']}
+const n=t%9+1,s=t/9|0;return[n,['crak','dot','bam'][s],['red','blue','green'][s]]};
+const SPOT=['15,15','15,7 15,23','7,6 15,15 23,24','8,8 22,8 8,22 22,22','7,7 23,7 15,15 7,23 23,23','9,5 21,5 9,15 21,15 9,25 21,25','6,4 15,7 24,10 9,18 21,18 9,26 21,26','9,4 21,4 9,11 21,11 9,19 21,19 9,26 21,26','6,5 15,5 24,5 6,15 15,15 24,15 6,25 15,25 24,25'].map(x=>x.split(' ').map(q=>q.split(',').map(Number)));
+const word=(x,size)=>`<text x="15" y="${15+size*.36}" font-size="${size}" text-anchor="middle">${x}</text>`;
+function picture(t){
+if(t<9)return `<text x="15" y="13" font-size="15" text-anchor="middle">${'一二三四五六七八九'[t]}</text><text x="15" y="29" font-size="15" text-anchor="middle">萬</text>`;
+if(t<18)return SPOT[t-9].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${t==9?9:3.6}"/>`).join('');
+if(t<27)return SPOT[t-18].map(([x,y])=>t==18?`<rect x="12" y="2" width="6" height="26" rx="3"/>`:`<rect x="${x-1.8}" y="${y-4}" width="3.6" height="8" rx="1.8"/>`).join('');
+if(t<31)return word('NEWS'[t-27],26);
+if(t<33)return'<path d="M7 10L6 1L14 7ZM23 10L24 1L16 7ZM6 12L0 11L3 17L0 22L7 22ZM24 12L30 11L27 17L30 22L23 22Z"/><circle cx="15" cy="17" r="11.5"/><ellipse cx="15" cy="22.5" rx="8" ry="5" fill="#fffdf6"/><circle cx="10" cy="14" r="3.8" fill="#fff"/><circle cx="20" cy="14" r="3.8" fill="#fff"/><circle cx="10.5" cy="14.5" r="2.3" fill="#222"/><circle cx="19.5" cy="14.5" r="2.3" fill="#222"/><circle cx="11.3" cy="13.5" r=".8" fill="#fff"/><circle cx="20.3" cy="13.5" r=".8" fill="#fff"/><circle cx="12.5" cy="21" r=".9"/><circle cx="17.5" cy="21" r=".9"/><path d="M11.5 23.5Q15 27 18.5 23.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>';
+if(t==33)return'<rect x="6" y="3" width="18" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="3"/>';
+if(t==F)return[0,72,144,216,288].map(a=>`<ellipse cx="15" cy="7.5" rx="5" ry="7" transform="rotate(${a} 15 15)"/>`).join('')+'<circle cx="15" cy="15" r="4" fill="#ffd54a"/>';
+return'<path d="M15 2l3.8 8.4 9.2 1-6.9 6.2 1.9 9.1L15 22l-8 4.7 1.9-9.1L2 11.4l9.2-1z"/>'}
+const tile=(t,c='')=>{const[,b,col]=face(t);return`<span class="t ${c}" style="color:var(--${col})"><svg viewBox="0 0 30 30" fill="currentColor" aria-hidden="true">${picture(t)}</svg><small>${t<27?t%9+1+' '+b:b}</small></span>`};
+/* hands: pattern ; numbers for n ; points. Suits a,b,c differ; v-z = n..n+4 */
+const H=`2026
+222a 000 2222b 6666b;;X25;Any 2 Suits
+2026a DDDa vvvvb DDDb;26;X25;Any 2 Suits w Matching Dragons, Kong 2 or 6
+FFF 2026a 222b 6666c;;X25;Any 3 Suits
+22a 00 222b 666b NEWS;;X30;Any 2 Suits
+2468
+222a 444a 6666a 8888a;;X25;Any 1 or 2 Suits
+222a 444a 6666b 8888b;;X25;Any 1 or 2 Suits
+FF 2222a 44b 66b 8888a;;X30;Any 2 Suits
+EE 22a 444a 666a 88a WW;;X30;Any 1 Suit, East and West Only
+2222a DDDa 8888b DDDb;;X25;Any 2 Suits w Matching Dragons, These Nos. Only
+FFF 22a 44a 666a 8888a;;X25;Any 1 Suit
+2a 4a 6a 8a vvvvb Db vvvvc Dc;2468;X25;Any 3 Suits, Like Kongs 2,4,6 or 8 w Matching Dragon
+FFF 2a 4a 6a 8a FFF vvvvb;2468;X30;Any 2 Suits, Kong 2,4,6 or 8
+FF 2a 4a 6a 888a 2b 4b 6b 888b;;C30;Any 2 Suits
+Like numbers
+vvvva FFFFFF vvvvb;123456789;X30;Any 2 Suits
+vvvva Da vvvb Db vvvvc Dc;123456789;X25;Any 3 Suits w Matching Dragon
+FF vvvva vvb vvvvc DDd;123456789;X25;Any 3 Suits w Any Dragon
+Quints
+vvvvva vvvvb vvvvvc;123456789;X40;Any 3 Suits, Any Like Nos.
+FF vvvvva wwa xxxxxa;1234567;X45;Any 1 Suit, Any 3 Consec. Nos.
+vvvvva mmmmma DDDDb;123456789;X40;Any 2 Nos. in Any 1 Suit w Opp. Dragon
+Consecutive run
+11a 222a 33a 444a 5555a;;X25;Any 1 Suit, These Nos. Only
+55a 666a 77a 888a 9999a;;X25;Any 1 Suit, These Nos. Only
+FFF vvvva wa xa ya zzzza;12345;X25;Any 1 or 2 Suits, Any 5 Consec. Nos.
+FFF vvvva wb xb yb zzzza;12345;X25;Any 1 or 2 Suits, Any 5 Consec. Nos.
+vva wwa vvvb wwwb xxxxc;1234567;X25;Any 3 Suits, Any 3 Consec. Nos.
+vvva wwwa xxxxa yyyya;123456;X25;Any 1 or 2 Suits, Any 4 Consec. Nos.
+vvva wwwa xxxxb yyyyb;123456;X25;Any 1 or 2 Suits, Any 4 Consec. Nos.
+FFF vva wwa xxxa DDDDa;1234567;X25;1 or 2 Suits, Any Run, Ds Match Middle No.
+FFF vva wwb xxxa DDDDb;1234567;X25;1 or 2 Suits, Any Run, Ds Match Middle No.
+vvvva FFFFFF wwwwa;12345678;X30;Any 1 Suit, Any 2 Consec. Nos.
+FF vvvva wwwwa xxxxa;1234567;X25;Any 1 or 3 Suits, Any 3 Consec. Nos.
+FF vvvva wwwwb xxxxc;1234567;X25;Any 1 or 3 Suits, Any 3 Consec. Nos.
+va wwa xxxa vb wwb xxxb yyc;123456;C35;Any 3 Suits, Any 4 Consec. Nos.
+13579
+11a 333a 55a 777a 9999a;;X25;Any 1 or 3 Suits
+11a 333a 55b 777b 9999c;;X25;Any 1 or 3 Suits
+111a 333a 3333b 5555b;;X25;Any 2 Suits
+555a 777a 7777b 9999b;;X25;Any 2 Suits
+NN 1111a 33a 5555a SS;;X30;Any 1 Suit, North and South Only
+NN 5555a 77a 9999a SS;;X30;Any 1 Suit, North and South Only
+11a 3a 5a 7a 9a 1111b 1111c;;X25;Any 3 Suits, Pair Any Odd No., Kongs Match Pair
+1a 33a 5a 7a 9a 3333b 3333c;;X25;Any 3 Suits, Pair Any Odd No., Kongs Match Pair
+1a 3a 55a 7a 9a 5555b 5555c;;X25;Any 3 Suits, Pair Any Odd No., Kongs Match Pair
+1a 3a 5a 77a 9a 7777b 7777c;;X25;Any 3 Suits, Pair Any Odd No., Kongs Match Pair
+1a 3a 5a 7a 99a 9999b 9999c;;X25;Any 3 Suits, Pair Any Odd No., Kongs Match Pair
+FFF 11a 33a 555a DDDDa;;X25;Any 1 Suit w Matching Dragon
+FFF 55a 77a 999a DDDDa;;X25;Any 1 Suit w Matching Dragon
+11a 33a 111b 333b 5555c;;X25;Any 3 Suits
+55a 77a 555b 777b 9999c;;X25;Any 3 Suits
+1111a 33a 55a 77a 9999a;;X30;Any 1 or 2 Suits
+1111a 33b 55b 77b 9999a;;X30;Any 1 or 2 Suits
+FF 11a 33a 55a 111b 111c;;C35;Any 3 Suits, These Nos. Only
+FF 55a 77a 99a 555b 555c;;C35;Any 3 Suits, These Nos. Only
+FF 1a 3a 5a 777a 999a DDDb;;C30;Any 1 Suit w Opp. Dragon
+Winds and dragons
+NNNN EEE WWW SSSS;;X25;
+NNN EEEE WWWW SSS;;X25;
+va wa xa ya DDDa DDDb DDDDc;123456;X25;Any 4 Consec. Nos. in Any 1 Suit, Any 3 Dragons
+NNN vvvva vvvvb SSS;13579;X25;Any Like Odd Nos. in Any 2 Suits
+EEE vvvva vvvvb WWW;2468;X25;Any Like Even Nos. in Any 2 Suits
+FFF QQQQ FFF DDDDd;;X25;Any Wind, Any Dragon
+1a N 2a EE 3a WWW 4a SSSS;;X25;Any 1 Suit, These Nos. Only
+FF NNNN SSSS DDa DDb;;X25;Any 2 Dragons
+FF EEEE WWWW DDa DDb;;X25;Any 2 Dragons
+NN EEE 2026a WWW SS;;C30;2026 Any 1 Suit
+369
+333a 666a 6666b 9999b;;X25;Any 2 or 3 Suits
+333a 666a 6666b 9999c;;X25;Any 2 or 3 Suits
+33a 66a 333b 666b 9999c;;X25;Any 3 Suits
+FFF 33a 666a 99a DDDDa;;X25;1 Suit w Matching or Opp. Dragon
+FFF 33a 666a 99a DDDDb;;X25;1 Suit w Matching or Opp. Dragon
+33a 66a 666b 999b NEWS;;X30;Any 2 Suits
+FF 33a 6a 9a 3333b 3333c;;X25;Any 3 Suits, Pair 3, 6 or 9, Kongs Match Pair
+FF 3a 66a 9a 6666b 6666c;;X25;Any 3 Suits, Pair 3, 6 or 9, Kongs Match Pair
+FF 3a 6a 99a 9999b 9999c;;X25;Any 3 Suits, Pair 3, 6 or 9, Kongs Match Pair
+FF 333a 666a 999a 3b 6b 9b;;C30;Any 2 Suits
+Singles and pairs
+NN EE WW SS va Da vb Db vc Dc;123456789;C50;Any 3 Suits, Any Like No. w Matching Dragon
+2a 4a 66a 88a 2b 4b 66b 88b 88c;;C50;Any 3 Suits, These Nos. Only
+FF 33a 6a 9a 3b 66b 9b 3c 6c 99c;;C50;Any 3 Suits
+vva wwa xxa yya zza iia jja;123;C50;Any 1 Suit, Any 7 Consec. Nos.
+11a 3a 5a 7a 99a 11b 3b 5b 7b 99b;;C50;Any 2 Suits
+FF 2026a 2026b 2026c;;C75;Any 3 Suits`;
+const CARD=[],D=[31,33,32],range=n=>[...Array(n).keys()],PERM=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+let section='',num=0;
+for(const line of H.split('\n')){if(!line.includes(';')){section=line;num=0;continue}
+const[pat,ns,val,info]=line.split(';'),v=[],seen=new Set;
+for(const s of PERM)for(const n of ns?[...ns].map(Number):[0])for(let m=1;m<=(pat.includes('m')?9:1);m++)for(let d=0;d<(pat.includes('d ')||pat.endsWith('d')?3:1);d++)for(let q=27;q<=(pat.includes('Q')?30:27);q++){
+if(pat.includes('m')&&m<=n)continue;const groups=[];
+for(const tok of pat.split(' ')){const su='abcd'.includes(tok.at(-1))?tok.at(-1):'',body=su?tok.slice(0,-1):tok,suit=su=='d'?d:s['abc'.indexOf(su)];
+for(const[run,ch]of body.matchAll(/(.)\1*/g)){let t;if(ch=='F')t=34;else if('NEWS'.includes(ch))t=27+'NEWS'.indexOf(ch);else if(ch=='Q')t=q;else if(ch=='D')t=D[suit];else{const x=ch=='m'?m:'vwxyzij'.includes(ch)?n+'vwxyzij'.indexOf(ch):+ch;t=x?suit*9+x-1:33}groups.push([t,run.length])}}
+groups.sort((a,b)=>a[1]-b[1]);const key=String(groups);if(!seen.has(key)){seen.add(key);v.push(groups)}}
+CARD.push({info,name:`${{'Like numbers':'ALN','Quints':'Q','Consecutive run':'CR','Winds and dragons':'WD','Singles and pairs':'S&P'}[section]||section} #${++num}`,pat,ns,val,v})}
+const label=(t,c)=>(t=='QQQQ'?'NNNN (any wind)':t.replace(/[vwxyzijm]/g,h=>h=='m'?4:+c.ns[0]+'vwxyzij'.indexOf(h)));
+const note=c=>!c.ns?'':c.pat.includes('m')?', any 2 numbers':/[wxyz]/.test(c.pat)?', any consecutive numbers':', '+({123456789:'any like number',2468:'any like even number',13579:'any like odd number',26:'2 or 6'}[c.ns]);
+const show=c=>c.pat.split(' ').map(t=>{const su='abcd'.includes(t.at(-1))?t.at(-1):'';return`<b style="color:${/^[FNEWSQ]+$/.test(t)?'#d9b3ff':{a:'#8fc7ff',b:'#ff9d93',c:'#9be38f',d:'#ffd54a'}[su]||'inherit'}">${label(su?t.slice(0,-1):t,c)}</b>`}).join(' ');
+const count=h=>{const c=Array(36).fill(0);h.forEach(t=>c[t]++);return c};
+function ranked(h,m){const c=count(h);return CARD.map(card=>{let best={score:-1,name:card.name};for(const v of card.v){if(card.val[0]=='C'&&m.length)break;const left=[...v];
+if(!m.every(x=>{const i=left.findIndex(([t,k])=>t==x.t&&k==x.tiles.length);return i>=0&&left.splice(i,1)}))continue;
+let nat=0,gap=0;const use=Array(36).fill(0);for(const[t,k]of left){const a=Math.min(c[t]-use[t],k);nat+=a;use[t]+=a;if(k>2)gap+=k-a}
+const score=m.reduce((n,x)=>n+x.tiles.length,0)+nat+Math.min(gap,c[J]);if(score>best.score)best={score,name:card.name,use}}return best}).sort((a,b)=>b.score-a.score)}
+const lead=(h,m)=>ranked(h,m)[0],won=(h,m)=>lead(h,m).score==14;
+/* how much each tile is wanted by hands an opponent's exposures still allow (public information only) */
+function wanted(m){const need=Array(36).fill(0);let total=0;for(const card of CARD){if(card.val[0]=='C')continue;for(const v of card.v){const left=[...v];
+if(!m.every(x=>{const i=left.findIndex(([t,k])=>t==x.t&&k==x.tiles.length);return i>=0&&left.splice(i,1)}))continue;total++;new Set(left.map(g=>g[0])).forEach(t=>need[t]++)}}return need.map(n=>total?n/total:0)}
+/* discard choice: weigh the six best hands, then avoid feeding opponents */
+function worst(h,m,me){const best=ranked(h,m).filter(r=>r.score>=0).slice(0,6),c=count(h),w=best.map(r=>(r.score/14)**4),sum=w.reduce((a,b)=>a+b,0)||1;
+const foes=me===undefined?[]:P.filter((q,i)=>i!=me&&q.m.length).map(q=>({n:q.m.length,need:wanted(q.m)}));
+let pick=0,low=99;h.forEach((t,i)=>{if(t==J)return;let v=best.reduce((a,r,k)=>a+w[k]*Math.min(1,r.use[t]/c[t]),0)/sum+c[t]*.03+Math.random()*.01;
+foes.forEach(f=>v+=f.need[t]*f.n*.8);if(me!==undefined&&river.includes(t))v-=.05;if(v<low){low=v;pick=i}});return pick}
+const sort=h=>h.sort((a,b)=>a-b),take=(h,ts)=>ts.forEach(t=>h.splice(h.indexOf(t),1));
+function render(){
+$('opps').innerHTML=[1,2,3].map(i=>`<div class="opp"><b>${names[i]}</b>${P[i].m.flatMap(x=>x.tiles).map(t=>tile(t,'s')).join('')}</div>`).join('');
+$('river').innerHTML=river.map(t=>tile(t,'s')).join('');$('count').textContent=wall.length+' left';$('river').scrollTop=$('river').scrollHeight;
+$('melds').innerHTML=P[0].m.flatMap(x=>x.tiles).map(t=>tile(t,'s')).join('');
+const left=[...fresh],isNew=t=>{const k=left.indexOf(t);return k>=0&&left.splice(k,1).length>0};
+$('hand').innerHTML=P[0].h.map((t,i)=>`<button style="all:unset;cursor:pointer" data-i="${i}" aria-label="${face(t).slice(0,2).join(' ')}">${tile(t,(sel.has(i)?'sel ':'')+(isNew(t)?'new':''))}</button>`).join('');
+const at=$('card').scrollTop;$('card').innerHTML=ranked(P[0].h,P[0].m).map(r=>{const c=CARD.find(c=>c.name==r.name);return`<p>${r.score<0?'Blocked':Math.round(r.score/14*100)+'%'} ${c.name}: ${show(c)} (${c.val[0]} ${c.val.slice(1)})${c.info?' <small>('+c.info+')</small>':''}</p>`}).join('');$('card').scrollTop=at}
+$('hand').onclick=e=>{const b=e.target.closest('[data-i]');if(b&&pick)pick(+b.dataset.i)};
+const say=s=>$('msg').textContent=s,wait=()=>new Promise(r=>setTimeout(r,650));
+const button=(label,fn)=>{const b=document.createElement('button');b.className='a';b.textContent=label;b.onclick=fn;$('acts').append(b)};
+const ask=opts=>new Promise(r=>{$('acts').innerHTML='';opts.forEach(([l,v])=>button(l,()=>{$('acts').innerHTML='';r(v)}))});
+async function end(p,text){if(p>=0)wins[p]++;render();say(text+` Your wins: ${wins[0]}.`);if(p>0)$('melds').innerHTML=`<b style="width:100%">${names[p]}’s hand</b>`+[...P[p].m.flatMap(x=>x.tiles),...P[p].h].map(t=>tile(t,'s')).join('');await ask([['Play again',1]]);play()}
+function choose(n,label){return new Promise(res=>{sel.clear();render();say(label);$('acts').innerHTML='';
+pick=i=>{if(P[0].h[i]==J)return say('Jokers can’t be passed.');sel.has(i)?sel.delete(i):sel.size<n&&sel.add(i);render();$('acts').innerHTML='';if(sel.size==n)button(`Pass ${n} tile${n>1?'s':''}`,()=>{$('acts').innerHTML='';pick=null;const idx=[...sel];sel.clear();res(idx.map(j=>P[0].h[j]))})}})}
+function give(p,n){const h=[...P[p].h];return range(n).map(()=>{let i=worst(h,[]);if(h[i]==J)i=h.findIndex(t=>t!=J);return h.splice(i,1)[0]})}
+async function passRound(dir,k,label){const mine=await choose(3,`${label}: choose 3 tiles to pass ${dir}.`);
+const out=P.map((q,p)=>p?give(p,3):mine);P.forEach((q,p)=>take(q.h,out[p]));out.forEach((ts,p)=>P[(p+k)%4].h.push(...ts));P.forEach(q=>sort(q.h));received(out[(4-k)%4])}
+function received(tiles){fresh=[...tiles];sort(P[0].h);render()}
+const offer=p=>{const sc=lead(P[p].h,[]).score;return sc>=10?0:sc>=9?1:sc>=8?2:3};
+function trade(a,b,ta,tb){take(P[a].h,ta);take(P[b].h,tb);P[a].h.push(...tb);P[b].h.push(...ta);[a,b].forEach(p=>p&&sort(P[p].h))}
+async function charleston(who){for(const[d,k]of[['right',1],['across',2],['left',3]])await passRound(d,k,who+'First Charleston');
+say('Do you want a second Charleston?');let note='';
+if(await ask([['Second Charleston',1],['Stop',0]])){const no=[1,2,3].find(p=>lead(P[p].h,[]).score>=9);
+if(no)note=names[no]+' stopped the second Charleston. ';else for(const[d,k]of[['left',3],['across',2],['right',1]])await passRound(d,k,'Second Charleston')}
+say(note+'Courtesy pass: how many tiles will you trade with Across?');
+const want=await ask([0,1,2,3].map(n=>[String(n),n])),n=Math.min(want,offer(2));
+const mine=n?await choose(n,(n<want?`Across will only trade ${n}. `:'')+`Choose ${n} to pass across.`):[];
+if(n){const got=give(2,n);trade(0,2,mine,got);received(got)}const o=Math.min(offer(1),offer(3));if(o)trade(1,3,give(1,o),give(3,o));render();
+if(want&&!n)say('Across declined the courtesy pass.')}
+/* swap a natural tile for a joker in any exposed group */
+function swaps(p){const out=[];P.forEach(q=>q.m.forEach(m=>{if(m.tiles.includes(J)&&P[p].h.includes(m.t))out.push(m)}));return out}
+function swap(p,m){const h=P[p].h;if(!h.includes(m.t)||!m.tiles.includes(J))return;take(h,[m.t]);m.tiles[m.tiles.indexOf(J)]=m.t;h.push(J);sort(h)}
+function myDiscard(){return new Promise(res=>{const done=v=>{pick=null;sel.clear();$('acts').innerHTML='';res(v)};
+const options=()=>{$('acts').innerHTML='';if(won(P[0].h,P[0].m))button('Mahjong!',()=>done(-1));swaps(0).forEach(m=>button(`Swap ${face(m.t).slice(0,2).join(' ')} for a joker`,()=>{swap(0,m);sel.clear();render();options()}))};
+render();options();say('Tap a tile, then tap it again to discard.');
+pick=i=>{if(sel.has(i))return done(i);sel.clear();sel.add(i);render()}})}
+const KIND=n=>['pung','kong','quint','sextet'][n-3];
+function calls(p,t){const q=P[p],c=count(q.h),out=[];for(const n of[3,4,5,6]){const nat=Math.min(c[t],n-1),j=n-1-nat;if(j>c[J])continue;const own=[...Array(nat).fill(t),...Array(j).fill(J)],h=[...q.h];take(h,own);
+const m={t,tiles:[t,...own]},score=lead(h,[...q.m,m]).score;out.push({own,m,score,n})}return out}
+/* computers decide first, then you choose a button */
+async function claim(from,t){const order=[1,2,3].map(k=>(from+k)%4),wins=new Set;let cpu=null,me=null;
+if(t!=J)for(const p of order.filter(p=>p)){const q=P[p];if(won([...q.h,t],q.m))wins.add(p);if(!cpu){const o=calls(p,t).sort((a,b)=>b.score-a.score)[0];if(o&&o.score>=6&&o.score>lead(q.h,q.m).score)cpu={p,...o}}}
+if(from){const opts=[];if(t!=J){if(won([...P[0].h,t],P[0].m))opts.push(['Mahjong!','win']);if(calls(0,t).length)opts.push(['Call','call'])}
+opts.push([from==3&&!wins.size&&!cpu?'Draw tile':'Proceed',null]);do{me=await ask(opts);if(me=='call')me=await ask([...calls(0,t).map(o=>[`${KIND(o.n)} (${o.n})`,o]),['Back','back']])}while(me=='back')}
+if(t==J)return;
+const w=order.find(p=>p?wins.has(p):me=='win');if(w!==undefined){P[w].h.push(t);sort(P[w].h);return{p:w,win:true}}
+for(const p of order){if(!p&&me&&me!='win')return{p,...me};if(cpu&&cpu.p==p)return cpu}}
+async function play(){
+wall=[...range(34),...range(34),...range(34),...range(34),...Array(8).fill(F),...Array(8).fill(J)];for(let i=wall.length-1;i;i--){const j=Math.random()*(i+1)|0;[wall[i],wall[j]]=[wall[j],wall[i]]}
+const first=Math.random()*4|0,who=first?names[first]+' goes first. ':'You go first. ';
+P=range(4).map(p=>({h:sort(wall.splice(0,p==first?14:13)),m:[]}));river=[];fresh=[];sel.clear();$('acts').innerHTML='';render();
+await charleston(who);let p=first,drawNext=false,note=first?who:'';
+while(true){const q=P[p];
+if(drawNext){if(!wall.length)return end(-1,'The wall is empty, so it’s a draw.');q.h.push(wall.pop());if(!p)fresh=[q.h.at(-1)];sort(q.h)}
+let i;if(!p){i=await myDiscard();if(i<0)return end(0,'You win with '+lead(q.h,q.m).name+'!')}else{say(names[p]+' is thinking…');await wait();swaps(p).forEach(m=>swap(p,m));if(won(q.h,q.m))return end(p,`${names[p]} wins with ${lead(q.h,q.m).name}.`);i=worst(q.h,q.m,p)}
+const t=q.h.splice(i,1)[0];sort(q.h);if(!p)fresh=[];river.push(t);render();say(note+`${names[p]} discarded ${face(t).slice(0,2).join(' ')}.`);note='';if(!p)await wait();
+const c=await claim(p,t);
+if(c&&c.win){river.pop();const w=P[c.p];return end(c.p,`${names[c.p]} won with ${lead(w.h,w.m).name}.`)}
+if(c){river.pop();take(P[c.p].h,c.own);P[c.p].m.push(c.m);if(c.p)note=`${names[c.p]} called ${KIND(c.n)}. `;p=c.p;drawNext=false;render()}else{p=(p+1)%4;drawNext=true}}}
+play();
+</script></body></html>
