@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Mahjong table</title>
+<title>Mahjong</title>
 <meta name="claude:search" content="A phone American mahjong game against three computer players, with jokers, flowers, the Charleston and your own card of hands, on a green felt table.">
 <style>
 :root{--felt:#3d3d42;--ink:#f3f6ee;--tile:#fffdf6;--edge:#c9a227;--red:#b3261e;--blue:#1d4e89;--green:#19703c;--purple:#7b2cbf;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -16,6 +16,7 @@ body{margin:0;background:var(--felt);color:var(--ink);font:17px system-ui,sans-s
 .s{width:41px;height:50px;font-size:14px}.s small{font-size:11px}
 .sel{position:relative;top:-8px;box-shadow:inset 0 0 0 3px #ffd54a}
 #count{position:relative;width:max-content;margin:-34px 6px 10px auto;padding:1px 8px;border-radius:8px;background:#000a;color:#fff;font-size:14px;pointer-events:none}
+.set{display:inline-flex;gap:2px;margin-right:9px;flex:none}
 details{margin-top:8px}
 #hand .new{box-shadow:inset 0 0 0 3px #ffd000}
 #acts{text-align:right}#card{max-height:45vh;overflow-y:auto;border:1px solid #ffffff44;border-radius:10px;padding:0 8px}
@@ -162,9 +163,9 @@ let pick=0,low=99;h.forEach((t,i)=>{if(t==J)return;let v=best.reduce((a,r,k)=>a+
 foes.forEach(f=>v+=f.need[t]*f.n*.8);if(me!==undefined&&river.includes(t))v-=.05;if(v<low){low=v;pick=i}});return pick}
 const sort=h=>h.sort((a,b)=>a-b),take=(h,ts)=>ts.forEach(t=>h.splice(h.indexOf(t),1));
 function render(){
-$('opps').innerHTML=[1,2,3].map(i=>`<div class="opp"><b>${names[i]}</b>${P[i].m.flatMap(x=>x.tiles).map(t=>tile(t,'s')).join('')}</div>`).join('');
+$('opps').innerHTML=[1,2,3].map(i=>`<div class="opp"><b>${names[i]}</b>${P[i].m.map(x=>group(x.tiles)).join('')}</div>`).join('');
 $('river').innerHTML=river.map(t=>tile(t,'s')).join('');$('count').textContent=wall.length+' left';$('river').scrollTop=$('river').scrollHeight;
-$('melds').innerHTML=P[0].m.flatMap(x=>x.tiles).map(t=>tile(t,'s')).join('');
+$('melds').innerHTML=P[0].m.map(x=>group(x.tiles)).join('');
 const left=[...fresh],isNew=t=>{const k=left.indexOf(t);return k>=0&&left.splice(k,1).length>0};
 $('hand').innerHTML=P[0].h.map((t,i)=>`<button style="all:unset;cursor:pointer" data-i="${i}" aria-label="${face(t).slice(0,2).join(' ')}">${tile(t,(sel.has(i)?'sel ':'')+(isNew(t)?'new':''))}</button>`).join('');
 const at=$('card').scrollTop;$('card').innerHTML=ranked(P[0].h,P[0].m).map(r=>{const c=CARD.find(c=>c.name==r.name);return`<p>${r.score<0?'Blocked':Math.round(r.score/14*100)+'%'} ${c.name}: ${show(c)} (${c.val[0]} ${c.val.slice(1)})${c.info?' <small>('+c.info+')</small>':''}</p>`}).join('');$('card').scrollTop=at}
@@ -172,7 +173,13 @@ $('hand').onclick=e=>{const b=e.target.closest('[data-i]');if(b&&pick)pick(+b.da
 const say=s=>$('msg').textContent=s,wait=()=>new Promise(r=>setTimeout(r,650));
 const button=(label,fn)=>{const b=document.createElement('button');b.className='a';b.textContent=label;b.onclick=fn;$('acts').append(b)};
 const ask=opts=>new Promise(r=>{$('acts').innerHTML='';opts.forEach(([l,v])=>button(l,()=>{$('acts').innerHTML='';r(v)}))});
-async function end(p,text){if(p>=0)wins[p]++;render();say(text+` Your wins: ${wins[0]}.`);if(p>0)$('melds').innerHTML=`<b style="width:100%">${names[p]}’s hand</b>`+[...P[p].m.flatMap(x=>x.tiles),...P[p].h].map(t=>tile(t,'s')).join('');await ask([['Play again',1]]);play()}
+const group=ts=>`<span class="set">${ts.map(t=>tile(t,'s')).join('')}</span>`;
+/* split a winning hand into its sets, so each joker sits with its group */
+function arrange(h,m,card){for(const v of card.v){const left=[...v],rest=[...h],out=m.map(x=>x.tiles);
+if(!m.every(x=>{const i=left.findIndex(([t,k])=>t==x.t&&k==x.tiles.length);return i>=0&&left.splice(i,1)}))continue;
+if(left.every(([t,k])=>{const set=[];for(const want of[t,J]){while(set.length<k&&rest.includes(want)&&(want!=J||k>2))set.push(...rest.splice(rest.indexOf(want),1))}out.push(set);return set.length==k})&&!rest.length)return out}
+return[...m.map(x=>x.tiles),h]}
+async function end(p,text){if(p>=0)wins[p]++;render();say(text+` Your wins: ${wins[0]}.`);if(p>0){const c=CARD.find(c=>c.name==lead(P[p].h,P[p].m).name);const row=$('opps').children[p-1];row.querySelectorAll('.set').forEach(e=>e.remove());row.insertAdjacentHTML('afterend',`<div class="row" style="margin-bottom:8px">`+arrange(P[p].h,P[p].m,c).map(group).join('')+`<div style="width:100%">${c.name}: ${show(c)}</div></div>`)}await ask([['Play again',1]]);play()}
 function choose(n,label){return new Promise(res=>{sel.clear();render();say(label);$('acts').innerHTML='';
 pick=i=>{if(P[0].h[i]==J)return say('Jokers can’t be passed.');sel.has(i)?sel.delete(i):sel.size<n&&sel.add(i);render();$('acts').innerHTML='';if(sel.size==n)button(`Pass ${n} tile${n>1?'s':''}`,()=>{$('acts').innerHTML='';pick=null;const idx=[...sel];sel.clear();res(idx.map(j=>P[0].h[j]))})}})}
 function give(p,n){const h=[...P[p].h];return range(n).map(()=>{let i=worst(h,[]);if(h[i]==J)i=h.findIndex(t=>t!=J);return h.splice(i,1)[0]})}
